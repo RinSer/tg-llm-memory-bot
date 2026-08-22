@@ -37,6 +37,9 @@ go.work.sum
 # .idea/
 # .vscode/
 
+# macOS Finder folder-view metadata
+.DS_Store
+
 # Local SQLite
 *.db
 

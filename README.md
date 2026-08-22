@@ -38,7 +38,7 @@ Additionally, edit `allowedUserIDs` in [auth/auth.go](auth/auth.go) to add the T
 
 ## Logging
 
-By default the bot writes two rotating log files next to the binary — `bot.log` (everything at info level and below: startup, session/model switches, and at `LOG_LEVEL=debug`, full prompts sent to the model, streamed replies, and memory-saving detail) and `bot.err.log` (every warning and error, including everything the stdlib `log` calls throughout the codebase already produce, and every Telegram API failure) — plus a `logs/` subfolder holding rotated copies once a file passes `LOG_MAX_MB` (`bot-<timestamp>.log`, `bot.err-<timestamp>.log`; the last 5 of each are kept). Both files also still print to the terminal, same as before file logging existed.
+By default the bot writes two rotating log files next to the binary — `bot.log` (everything at info level and below: startup, session/model switches, global-memory saves, and at `LOG_LEVEL=debug`, full prompts sent to the model, streamed replies, and memory-saving detail) and `bot.err.log` (every warning and error, including everything the stdlib `log` calls throughout the codebase already produce, and every Telegram API failure) — plus a `logs/` subfolder holding rotated copies once a file passes `LOG_MAX_MB` (`bot-<timestamp>.log`, `bot.err-<timestamp>.log`; the last 5 of each are kept). With file logging on, output goes to the files **only** — nothing is echoed to the terminal, so a long-running bot doesn't fill up whatever console it's started from. Run with `-no-log-files` if you want terminal output instead (see below).
 
 Each of the four `LOG_*` env vars above has an equivalent CLI flag — `-no-log-files`, `-log-dir`, `-log-level`, `-log-max-mb` — which takes precedence if passed:
 

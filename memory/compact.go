@@ -71,6 +71,6 @@ func (m *Manager) runCompaction(ctx context.Context, userID int64) error {
 	if err := m.cfg.Store.ReplaceGlobalMemory(userID, storeFacts); err != nil {
 		return err
 	}
-	m.logf("compacted global memory for user %d: %d row(s) -> %d row(s)", userID, len(rows), len(facts))
+	m.logInfo("compacted global memory for user %d: %d row(s) -> %d row(s)", userID, len(rows), len(facts))
 	return nil
 }

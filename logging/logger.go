@@ -64,10 +64,15 @@ type Config struct {
 // of the error sink. Returning the logger explicitly avoids the whole
 // interaction.
 //
-// terminalOut/terminalErr are where output also goes regardless of
-// Config.Enabled (normally os.Stdout/os.Stderr; tests pass buffers
-// instead). The returned io.Closer flushes/closes the rotating files; safe
-// to ignore if the process is just going to exit.
+// terminalOut/terminalErr are only used as a *fallback* when Config.Enabled
+// is false -- i.e. running with no files at all still needs somewhere to
+// write, normally os.Stdout/os.Stderr (tests pass buffers instead). When
+// file logging is enabled, output goes to the files only: a long-running
+// bot's terminal shouldn't fill up with everything that's already being
+// written to bot.log/bot.err.log.
+//
+// The returned io.Closer flushes/closes the rotating files; safe to ignore
+// if the process is just going to exit.
 func Setup(cfg Config, terminalOut, terminalErr io.Writer) (*slog.Logger, io.Closer, error) {
 	maxBytes := cfg.MaxBytes
 	if maxBytes <= 0 {
@@ -99,8 +104,8 @@ func Setup(cfg Config, terminalOut, terminalErr io.Writer) (*slog.Logger, io.Clo
 			return nil, nil, fmt.Errorf("logging: error log: %w", err)
 		}
 
-		infoW = io.MultiWriter(terminalOut, infoFile)
-		errW = io.MultiWriter(terminalErr, errFile)
+		infoW = infoFile
+		errW = errFile
 		closer = multiCloser{infoFile, errFile}
 	}
 

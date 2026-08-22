@@ -229,6 +229,7 @@ func main() {
 		OllamaBaseURL:                ollamaBaseURL,
 		OllamaKeepAlive:              ollamaKeepAlive,
 		Notifier:                     notifier,
+		Logger:                       logger,
 	})
 	if err != nil {
 		log.Fatal(err)

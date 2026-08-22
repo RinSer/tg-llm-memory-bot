@@ -82,8 +82,12 @@ func TestSetupCapturesStdlibLogIntoErrorSink(t *testing.T) {
 	if !strings.Contains(string(errLog), "a plain stdlib log line") {
 		t.Fatalf("err log missing the stdlib log.Println output, got: %q", errLog)
 	}
-	if !strings.Contains(termErr.String(), "a plain stdlib log line") {
-		t.Fatalf("terminal stderr missing the stdlib log.Println output, got: %q", termErr.String())
+	// File logging replaces terminal output, not adds to it -- a
+	// long-running bot's terminal shouldn't fill up with everything
+	// that's already in bot.err.log. See
+	// TestSetupFileLoggingDoesNotTeeToTerminal for the direct guard.
+	if termErr.Len() != 0 {
+		t.Fatalf("expected no terminal output once file logging is enabled, got: %q", termErr.String())
 	}
 
 	// The whole point of not calling slog.SetDefault: the stdlib log
@@ -114,7 +118,14 @@ func TestSetupDoesNotInstallASlogDefault(t *testing.T) {
 	}
 }
 
-func TestSetupAlsoWritesToTerminalWriters(t *testing.T) {
+// TestSetupFileLoggingDoesNotTeeToTerminal guards against a real
+// regression: Setup used to tee every line to the terminal writers *in
+// addition to* the files whenever file logging was enabled, which made a
+// long-running bot's terminal noisy with everything already being written
+// to bot.log/bot.err.log. Once files are enabled, the terminal writers
+// passed to Setup must stay untouched -- they're only a fallback for when
+// Config.Enabled is false (see TestSetupDisabledSkipsFilesButKeepsTerminalOutput).
+func TestSetupFileLoggingDoesNotTeeToTerminal(t *testing.T) {
 	resetStdlibLog(t)
 	dir := t.TempDir()
 	var termOut, termErr bytes.Buffer
@@ -125,14 +136,30 @@ func TestSetupAlsoWritesToTerminalWriters(t *testing.T) {
 	}
 	defer closer.Close()
 
-	logger.Info("goes to stdout too")
-	logger.Error("goes to stderr too")
+	logger.Info("should only land in bot.log")
+	logger.Error("should only land in bot.err.log")
+	log.Println("a plain stdlib line, should also only land in the file")
 
-	if !strings.Contains(termOut.String(), "goes to stdout too") {
-		t.Errorf("terminal stdout missing the info line, got: %q", termOut.String())
+	if termOut.Len() != 0 {
+		t.Errorf("expected no terminal stdout output with file logging enabled, got: %q", termOut.String())
 	}
-	if !strings.Contains(termErr.String(), "goes to stderr too") {
-		t.Errorf("terminal stderr missing the error line, got: %q", termErr.String())
+	if termErr.Len() != 0 {
+		t.Errorf("expected no terminal stderr output with file logging enabled, got: %q", termErr.String())
+	}
+
+	stdio, err := os.ReadFile(StdioLogPath(dir))
+	if err != nil {
+		t.Fatalf("ReadFile stdio log: %v", err)
+	}
+	if !strings.Contains(string(stdio), "should only land in bot.log") {
+		t.Errorf("expected the info line in bot.log, got: %q", stdio)
+	}
+	errLog, err := os.ReadFile(ErrLogPath(dir))
+	if err != nil {
+		t.Fatalf("ReadFile err log: %v", err)
+	}
+	if !strings.Contains(string(errLog), "should only land in bot.err.log") || !strings.Contains(string(errLog), "a plain stdlib line") {
+		t.Errorf("expected the error and stdlib lines in bot.err.log, got: %q", errLog)
 	}
 }
 

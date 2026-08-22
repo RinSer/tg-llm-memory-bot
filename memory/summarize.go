@@ -79,7 +79,7 @@ func (m *Manager) summarizeSession(ctx context.Context, userID int64, sess store
 		return
 	}
 
-	m.logf("saved %d fact(s) to global memory for user %d (session %d), %d row(s) total",
+	m.logInfo("saved %d fact(s) to global memory for user %d (session %d), %d row(s) total",
 		len(facts), userID, sess.ID, before+len(facts))
 	m.maybeWarnNearFull(userID, before, before+len(facts))
 }
@@ -108,9 +108,9 @@ func (m *Manager) resolveSummarizationModel(userID int64) (llm.ProviderName, str
 }
 
 func (m *Manager) recordErr(userID, sessionID int64, msg string) {
-	m.logf("session %d: %s", sessionID, msg)
+	m.logWarn("session %d: %s", sessionID, msg)
 	if err := m.cfg.Store.RecordSummarizationError(userID, sessionID, msg); err != nil {
-		m.logf("session %d: also failed to record error: %v", sessionID, err)
+		m.logWarn("session %d: also failed to record error: %v", sessionID, err)
 	}
 }
 

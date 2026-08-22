@@ -11,7 +11,7 @@ import "context"
 func (m *Manager) processUser(ctx context.Context, userID int64, kind SignalKind) {
 	sessions, err := m.cfg.Store.ListSessions(userID)
 	if err != nil {
-		m.logf("list sessions for user %d: %v", userID, err)
+		m.logWarn("list sessions for user %d: %v", userID, err)
 		return
 	}
 
@@ -29,12 +29,12 @@ func (m *Manager) processUser(ctx context.Context, userID int64, kind SignalKind
 
 		checkpoint, err := m.cfg.Store.GetCheckpoint(sess.ID)
 		if err != nil {
-			m.logf("get checkpoint for session %d: %v", sess.ID, err)
+			m.logWarn("get checkpoint for session %d: %v", sess.ID, err)
 			continue
 		}
 		pending, err := m.cfg.Store.GetMessagesSince(sess.ID, checkpoint.LastSummarizedMessageID)
 		if err != nil {
-			m.logf("get pending messages for session %d: %v", sess.ID, err)
+			m.logWarn("get pending messages for session %d: %v", sess.ID, err)
 			continue
 		}
 		if len(pending) < minPending {

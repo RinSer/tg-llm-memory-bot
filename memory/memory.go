@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"io"
+	"log/slog"
 	"sync"
 
 	"github.com/RinSer/tg-llm-memory-bot/llm"
@@ -19,9 +20,9 @@ type SignalKind int
 
 const (
 	SignalMessageThreshold SignalKind = iota // N-new-messages wake; only acts past the threshold
-	SignalSessionSwitch                       // a session was deactivated; flush any pending tail
-	SignalManual                              // user ran /save; flush any pending tail
-	SignalCompaction                          // user ran /compact; consolidate this user's rows
+	SignalSessionSwitch                      // a session was deactivated; flush any pending tail
+	SignalManual                             // user ran /save; flush any pending tail
+	SignalCompaction                         // user ran /compact; consolidate this user's rows
 )
 
 type signal struct {
@@ -38,12 +39,12 @@ type Notifier interface {
 
 // Config configures the memory Manager. Embedding reuses llm.Config as-is.
 type Config struct {
-	Store         *store.Store
-	Embedding     llm.Config
+	Store            *store.Store
+	Embedding        llm.Config
 	MessageThreshold int
-	TopK          int
-	MinSimilarity float32
-	MaxRows       int
+	TopK             int
+	MinSimilarity    float32
+	MaxRows          int
 
 	DefaultSummarizationProvider llm.ProviderName
 	DefaultSummarizationModel    string
@@ -55,6 +56,14 @@ type Config struct {
 	OllamaKeepAlive string
 
 	Notifier Notifier
+
+	// Logger receives this package's own tracing: routine, successful
+	// operations (a summarization batch saved, a compaction finished) at
+	// info level, and failures (a checkpoint/list-sessions error, a
+	// summarization or embedding failure) at warn level -- kept distinct
+	// so a healthy bot's log doesn't read like a stream of errors. Nil
+	// defaults to a discarding logger.
+	Logger *slog.Logger
 }
 
 // summarizationConfig builds the llm.Config for a summarization chat call.
@@ -81,6 +90,9 @@ type Manager struct {
 }
 
 func New(cfg Config) (*Manager, error) {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
 	embedder, err := llm.NewEmbedder(cfg.Embedding)
 	if err != nil {
 		return nil, err
@@ -285,6 +297,15 @@ func (m *Manager) runWorker(ctx context.Context, userID int64, ch chan signal) {
 	}
 }
 
-func (m *Manager) logf(format string, args ...any) {
-	log.Printf("memory: "+format, args...)
+// logInfo is for routine, successful operations -- a summarization batch
+// saved, a compaction finished -- so they read as normal activity in
+// bot.log, not as failures in bot.err.log.
+func (m *Manager) logInfo(format string, args ...any) {
+	m.cfg.Logger.Info(fmt.Sprintf(format, args...))
+}
+
+// logWarn is for actual failures: a checkpoint/list-sessions error, a
+// summarization or embedding failure -- these belong in bot.err.log.
+func (m *Manager) logWarn(format string, args ...any) {
+	m.cfg.Logger.Warn(fmt.Sprintf(format, args...))
 }

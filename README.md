@@ -96,7 +96,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-The workflow runs the test suite, cross-compiles for Windows (amd64) and macOS (Apple Silicon + Intel) on a single Linux runner (possible because the build is pure-Go, `CGO_ENABLED=0`), and attaches the binaries plus a `SHA256SUMS.txt` to the release. To add more targets (e.g. Linux), extend the `for target in ...` list in the workflow.
+The workflow runs the test suite, cross-compiles for Windows (amd64) and macOS (Apple Silicon + Intel) on a single Linux runner (possible because the build is pure-Go, `CGO_ENABLED=0`), and attaches the binaries plus a `SHA256SUMS.txt` to the release. To add more targets (e.g. Linux), extend the `for target in ...` list in the workflow. It also updates [CHANGELOG.md](CHANGELOG.md) automatically: after a successful release, it lists every commit since the previous tag via [scripts/update-changelog.sh](scripts/update-changelog.sh), inserts that as a new version section, and commits it to `master` — nothing to do by hand beyond pushing the tag.
 
 ### macOS Gatekeeper
 

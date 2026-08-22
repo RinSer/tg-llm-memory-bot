@@ -15,6 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history and tags, not the default shallow clone -- the
+          # changelog step below needs to find the previous version tag
+          # and list every commit since it.
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
@@ -55,3 +60,24 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+      # Runs after the release exists, so a broken build/test never
+      # produces a changelog entry for a version that didn't actually
+      # ship. The checkout above is left on the tag's commit (detached
+      # HEAD) so the build above builds exactly what was tagged; this step
+      # separately moves to master's tip to commit the changelog there,
+      # rather than trying to amend the already-tagged commit.
+      - name: Update CHANGELOG.md
+        run: |
+          git fetch origin master
+          git checkout -B master origin/master
+          scripts/update-changelog.sh "${GITHUB_REF_NAME}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "No changelog changes to commit"
+          else
+            git commit -m "docs: add ${GITHUB_REF_NAME} to CHANGELOG.md"
+            git push origin master
+          fi

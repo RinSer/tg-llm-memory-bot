@@ -129,13 +129,13 @@ const (
 
 	// Summarization defaults to the same free local model as chat.
 	defaultSummarizationProvider = llm.ProviderOllama
-	defaultSummarizationModel    = "gemma4:latest"
+	defaultSummarizationModel    = "qwen3.8:27b-mlx"
 
 	// Ollama costs nothing to run locally, so it's the default for new
 	// sessions; /model lets a session switch to OpenAI (or another Ollama
 	// model) at any time.
 	defaultProvider = llm.ProviderOllama
-	defaultModel    = "gemma4:latest"
+	defaultModel    = "qwen3.8:27b-mlx"
 
 	// A negative duration keeps the model loaded in memory/VRAM
 	// indefinitely instead of Ollama's own default (unload after 5m

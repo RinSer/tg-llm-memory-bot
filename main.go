@@ -298,7 +298,18 @@ func main() {
 	// bot handle.
 	mem.Start(ctx, auth.AllowedUserIDs())
 
-	log.Printf("Bot is listening for requests (db: %s, session history limit: %d messages, global memory threshold: %d messages). Press Ctrl+C to stop.", dbPath, historyLimit, memThreshold)
+	startupMsg := fmt.Sprintf("Bot is listening for requests (db: %s, session history limit: %d messages, global memory threshold: %d messages). Press Ctrl+C to stop.",
+		dbPath, historyLimit, memThreshold)
+	// Deliberately not log.Printf: that goes through the stdlib log
+	// package, which Setup redirects entirely to the error sink, so an
+	// ordinary "we started fine" confirmation would land in bot.err.log as
+	// if it were a failure. This is genuinely info-level and, unlike the
+	// rest of this package's logging, always worth a line on the console
+	// too -- the human-facing confirmation the bot actually came up --
+	// regardless of whether file logging replaced console output for
+	// everything else.
+	fmt.Println(startupMsg)
+	logger.Info(startupMsg)
 	b.Start(ctx)
 }
 

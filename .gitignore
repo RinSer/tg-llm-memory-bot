@@ -33,3 +33,10 @@ go.work.sum
 
 # Local SQLite
 *.db
+
+# Log files (see logging/ and the LOG_* env vars in README.md) -- bot.log
+# can contain full conversation transcripts at debug level, so this must
+# never be committed.
+bot.log
+bot.err.log
+logs/

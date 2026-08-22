@@ -74,6 +74,24 @@ CREATE TABLE IF NOT EXISTS embedding_config (
 	model TEXT NOT NULL,
 	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Files a user has uploaded, for the read_file tool. Bytes live on disk
+-- (local_path), not in this table -- a 20MB row would bloat this
+-- single-writer-connection database. Scoped by both user_id and
+-- session_id: GetAttachment requires both to match, so a tool call can
+-- never read a file uploaded by a different user or in a different
+-- session, even if it guesses the id.
+CREATE TABLE IF NOT EXISTS attachments (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL,
+	session_id INTEGER NOT NULL REFERENCES sessions(id),
+	file_name TEXT NOT NULL,
+	mime_type TEXT NOT NULL DEFAULT '',
+	size_bytes INTEGER NOT NULL,
+	local_path TEXT NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_session ON attachments(session_id);
 `
 
 type Store struct {

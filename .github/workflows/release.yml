@@ -43,6 +43,10 @@ jobs:
             echo "Building $out"
             GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "-s -w" -o "$out" .
           done
+          # Attached so a macOS download can clear the Gatekeeper
+          # quarantine flag without needing a paid Developer ID -- see
+          # README.md's "macOS Gatekeeper" section.
+          cp scripts/allow-macos.sh dist/
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -la dist
 

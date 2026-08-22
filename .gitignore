@@ -8,6 +8,12 @@
 *.so
 *.dylib
 
+# The bot binary itself, built locally per README.md's "Building" section
+# (go build -o tg-llm-memory-bot .) -- release builds are named
+# tg-llm-memory-bot_<os>_<arch> instead, so this exact name is always a
+# local build artifact.
+/tg-llm-memory-bot
+
 # Test binary, built with `go test -c`
 *.test
 

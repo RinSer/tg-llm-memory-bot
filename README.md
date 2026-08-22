@@ -98,6 +98,18 @@ git push origin v1.0.0
 
 The workflow runs the test suite, cross-compiles for Windows (amd64) and macOS (Apple Silicon + Intel) on a single Linux runner (possible because the build is pure-Go, `CGO_ENABLED=0`), and attaches the binaries plus a `SHA256SUMS.txt` to the release. To add more targets (e.g. Linux), extend the `for target in ...` list in the workflow.
 
+### macOS Gatekeeper
+
+A binary downloaded from a GitHub Release (or AirDrop, Messages, email — anything that isn't a plain local-network/USB copy) gets a `com.apple.quarantine` attribute from the browser, and that's what makes Gatekeeper block or warn on first launch — not the binary being unsigned. There's no free way to make a downloaded binary fully Gatekeeper-trusted on *another* Mac the way commercial software is: that requires code-signing with an Apple Developer ID and notarizing every build, which needs a paid ($99/year) Apple Developer Program membership. Ad-hoc signing (free, and something Go's toolchain already applies automatically to Apple Silicon builds, since arm64 macOS requires every executable to carry at least some signature to run at all) only satisfies Gatekeeper on the machine that built it — it doesn't transfer trust to a different Mac.
+
+The free fix for the actual problem (the quarantine flag) is to remove it after downloading:
+
+```bash
+xattr -d com.apple.quarantine ./tg-llm-memory-bot_darwin_arm64   # or _amd64 on an Intel Mac
+```
+
+or right-click the binary → Open the first time, which does the same thing without Terminal. Either only needs doing once per downloaded file. [scripts/allow-macos.sh](scripts/allow-macos.sh) is attached to every release alongside the binaries — download it into the same folder and run `./allow-macos.sh` once; it finds whichever `tg-llm-memory-bot_darwin_*` binary is next to it.
+
 ## Stack
 
 - **Go**, [go-telegram/bot](https://github.com/go-telegram/bot) for the Telegram Bot API.
@@ -141,11 +153,50 @@ Any model whose provider/model combination reports tool-calling support is offer
 
 - **`web_search`** — searches the web via a [SearXNG](https://docs.searxng.org/) instance (see `SEARXNG_BASE_URL` above). Only registered when that env var is set.
 - **`fetch_url`** — fetches a page by URL and returns its readable text. Guarded against SSRF: it refuses non-`http(s)` schemes and any URL that resolves to a loopback, private, link-local, or cloud-metadata address, and re-checks every redirect hop against the same rule (so a public-looking URL can't 302 into an internal one).
-- **`read_file`** — reads a file the user uploaded earlier in the same session (send it to the bot as a Telegram document; it's stored and the bot confirms with a file id). Supported formats: plain text and source code, Markdown, CSV/JSON/YAML/XML, `.docx`, `.pptx` (with an optional `slides` range like `"1-10"` and speaker notes included), `.xlsx` (with an optional `sheet` name; large sheets are capped at 200 rows per sheet, with a note on how many more there are), `.pdf` (text layer only — no OCR, so a scanned/image PDF reports that explicitly), and legacy `.xls`/`.ppt` (best-effort; `.ppt` in particular has no maintained pure-Go parser, so re-saving as `.pptx` is more reliable if it's available to you). A file is only ever readable by the user and session it was uploaded in.
+- **`read_file`** — reads a file the user uploaded earlier in the same session (send it to the bot as a Telegram document; it's stored and the bot confirms with a file id). Attach a caption asking a question and the bot answers immediately in that same turn, already aware of the file, instead of needing a separate follow-up message. Supported formats: plain text and source code, Markdown, CSV/JSON/YAML/XML, `.docx`, `.pptx` (with an optional `slides` range like `"1-10"` and speaker notes included), `.xlsx` (with an optional `sheet` name; large sheets are capped at 200 rows per sheet, with a note on how many more there are), `.pdf` (text layer only — no OCR, so a scanned/image PDF reports that explicitly), and legacy `.xls`/`.ppt` (best-effort; `.ppt` in particular has no maintained pure-Go parser, so re-saving as `.pptx` is more reliable if it's available to you). A file is only ever readable by the user and session it was uploaded in.
 
 **Capability detection.** For OpenAI, tool/vision support is a hardcoded whitelist next to the model list (same reasoning as the model whitelist itself — there's no cheap way to ask the API). For Ollama, it's a live `POST /api/show` query per model, cached for the process's lifetime. A model without tool support just chats normally, exactly as before this feature existed — offering tools never breaks a plain conversation.
 
 **How it behaves in chat.** While a tool is running, the live placeholder shows a short status line (e.g. "🔎 Searching: golang generics", "📄 Reading file") instead of the streamed reply text. Tool calls and their results are never written to session history or global memory — only the model's own final answer is — so `/summarymodel`'s fact extraction never sees raw search results or file dumps. A model is allowed up to 5 rounds of tool calls per reply; hitting that cap forces one final answer with no tools offered, so a reply is never lost to a runaway tool-calling loop.
+
+### Running a local SearXNG instance
+
+`web_search` needs a [SearXNG](https://docs.searxng.org/) instance to query. **Its JSON output format is disabled by default** — without enabling it, `web_search` gets a 403 and reports a clear error naming this fix. Either way you run it, point `SEARXNG_BASE_URL` in `.env` at it once it's up, e.g. `SEARXNG_BASE_URL=http://localhost:8080`.
+
+**With Docker** (simplest — this is the exact sequence used to verify `web_search` while building this feature):
+
+```bash
+docker run -d --name searxng -p 8080:8080 searxng/searxng:latest
+docker exec searxng sh -c 'printf "\nsearch:\n  formats:\n    - html\n    - json\n" >> /etc/searxng/settings.yml'
+docker restart searxng
+```
+
+The first line starts SearXNG with its own generated default config; the second appends the JSON-format setting directly inside the container rather than bind-mounting a custom `settings.yml` over it — bind-mounting a single file this way is worth avoiding on Docker Desktop for Mac, where it can mount as an empty directory instead of the file itself. Confirm it's working before pointing the bot at it:
+
+```bash
+curl "http://localhost:8080/search?q=golang&format=json"
+```
+
+Stop it later with `docker rm -f searxng`.
+
+**Without Docker** (native install, for a machine that doesn't have Docker): SearXNG is a Python/Flask app with an official `make run` dev target that handles the virtualenv and dependencies for you:
+
+```bash
+git clone https://github.com/searxng/searxng.git
+cd searxng
+make run
+```
+
+This starts SearXNG's own dev server at `http://127.0.0.1:8888` (note the different default port from the Docker image's 8080 — adjust `SEARXNG_BASE_URL` accordingly). To enable JSON output here, add the same block to the repo's own `searx/settings.yml` before starting it:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+`make run` needs Python 3 and `make` on `PATH`; it sets up everything else (a `.venv`, dependencies) on first run. This path is intended for local development, not a hardened production deployment — SearXNG's own docs cover a proper systemd/nginx install (`utils/searxng.sh`) if you want this running persistently rather than just for testing this bot.
 
 ## Global memory
 

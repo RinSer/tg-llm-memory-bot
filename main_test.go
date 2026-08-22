@@ -305,6 +305,12 @@ func newTestUpdateWithDocument(userID, chatID int64, fileID, fileName, mimeType 
 	}
 }
 
+func newTestUpdateWithDocumentAndCaption(userID, chatID int64, fileID, fileName, mimeType string, fileSize int64, caption string) *models.Update {
+	update := newTestUpdateWithDocument(userID, chatID, fileID, fileName, mimeType, fileSize)
+	update.Message.Caption = caption
+	return update
+}
+
 func TestChatHandlerRegistersUploadedAttachment(t *testing.T) {
 	ft := &fakeTelegramAPI{fileContent: "hello file content"}
 	srv := httptest.NewServer(ft.handler())
@@ -541,5 +547,99 @@ func TestModelCommandPromptUnchangedByStartRefactor(t *testing.T) {
 	defer ft.mu.Unlock()
 	if len(ft.sends) != 1 || ft.sends[0] != "Choose a provider:" {
 		t.Fatalf("expected /model's prompt unchanged, got %#v", ft.sends)
+	}
+}
+
+// TestChatHandlerAnswersDocumentCaptionImmediately guards the requested
+// behavior: a file uploaded with a caption asking a question must be
+// answered right away, in the same turn, rather than only registering
+// the attachment and waiting for a separate follow-up message.
+func TestChatHandlerAnswersDocumentCaptionImmediately(t *testing.T) {
+	fakeLLM := &fakeOllamaChat{reply: "The file contains a shopping list."}
+	llmSrv := httptest.NewServer(fakeLLM.handler())
+	defer llmSrv.Close()
+
+	ft := &fakeTelegramAPI{fileContent: "milk, eggs, bread"}
+	srv := httptest.NewServer(ft.handler())
+	defer srv.Close()
+	b, err := bot.New("test-token", bot.WithServerURL(srv.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatalf("bot.New: %v", err)
+	}
+	sender := telegram.NewSender(b, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer db.Close()
+	manager := session.NewManager(db, session.Config{
+		DefaultProvider: llm.ProviderOllama,
+		DefaultModel:    "test-model",
+		OllamaBaseURL:   llmSrv.URL,
+	})
+
+	chat := &chatHandler{manager: manager, sender: sender, stallTimeout: time.Second, attachmentsDir: t.TempDir()}
+
+	update := newTestUpdateWithDocumentAndCaption(1, 1, "abc", "list.txt", "text/plain", 18, "What's in this file?")
+	chat.Handle(context.Background(), b, update)
+
+	// No standalone "Got it" confirmation -- the chat reply itself is the
+	// acknowledgment.
+	ft.mu.Lock()
+	sends := append([]string(nil), ft.sends...)
+	ft.mu.Unlock()
+	for _, s := range sends {
+		if strings.Contains(s, "Got it") {
+			t.Fatalf("expected no separate confirmation message when a caption is present, got a send: %q", s)
+		}
+	}
+
+	if !strings.Contains(ft.lastEdit(), "shopping list") {
+		t.Fatalf("expected the model's answer to the caption question in the final edit, got %q", ft.lastEdit())
+	}
+
+	// The attachment must still have been registered, caption or not.
+	sessions, err := manager.ListSessions(1)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("ListSessions: %v, %d sessions", err, len(sessions))
+	}
+	if _, _, _, err := db.GetAttachment(1, sessions[0].ID, 1); err != nil {
+		t.Fatalf("expected the attachment to be registered: %v", err)
+	}
+}
+
+// TestChatHandlerUncaptionedDocumentStillSendsConfirmation is a
+// regression guard: a plain upload with no caption must keep sending the
+// "Got it" confirmation, not silently do nothing.
+func TestChatHandlerUncaptionedDocumentStillSendsConfirmation(t *testing.T) {
+	ft := &fakeTelegramAPI{fileContent: "hello file content"}
+	srv := httptest.NewServer(ft.handler())
+	defer srv.Close()
+	b, err := bot.New("test-token", bot.WithServerURL(srv.URL), bot.WithSkipGetMe())
+	if err != nil {
+		t.Fatalf("bot.New: %v", err)
+	}
+	sender := telegram.NewSender(b, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	db, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer db.Close()
+	manager := session.NewManager(db, session.Config{DefaultProvider: llm.ProviderOllama, DefaultModel: "m"})
+
+	chat := &chatHandler{manager: manager, sender: sender, attachmentsDir: t.TempDir()}
+	update := newTestUpdateWithDocument(1, 1, "abc", "notes.txt", "text/plain", 18)
+	chat.Handle(context.Background(), b, update)
+
+	if ft.sendCount() != 1 {
+		t.Fatalf("expected exactly one confirmation message, got %d", ft.sendCount())
+	}
+	ft.mu.Lock()
+	got := ft.sends[0]
+	ft.mu.Unlock()
+	if !strings.Contains(got, "Got it") {
+		t.Fatalf("expected the 'Got it' confirmation for an uncaptioned upload, got %q", got)
 	}
 }

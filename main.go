@@ -414,6 +414,15 @@ func (h *chatHandler) Handle(ctx context.Context, b *bot.Bot, update *models.Upd
 		return
 	}
 
+	h.chatTurn(ctx, update, text)
+}
+
+// chatTurn runs one full model turn for text (the placeholder, streaming,
+// tool loop, and final delivery) and is the single place both a plain
+// message and a document's caption funnel through, so a question asked as
+// a file's caption gets answered immediately rather than requiring a
+// separate follow-up message.
+func (h *chatHandler) chatTurn(ctx context.Context, update *models.Update, text string) {
 	chatID := update.Message.Chat.ID
 	ids, phErr := h.sender.Send(ctx, chatID, telegram.DefaultLoadingFrames[0], nil)
 	if phErr != nil {
@@ -499,9 +508,12 @@ func (h *chatHandler) Handle(ctx context.Context, b *bot.Bot, update *models.Upd
 
 // handleAttachment downloads a Document upload, saves it under
 // attachmentsDir, and registers it with the active session so the
-// read_file tool can find it. It never treats the upload itself as a chat
-// turn -- a caption, if any, is not forwarded as model input; the user can
-// just follow up with a normal message asking about the file.
+// read_file tool can find it. If the upload has a caption, it's run
+// through chatTurn immediately afterward -- the model already sees the
+// file in its "Files available in this session" listing (built from
+// storage, so the just-registered attachment is included) and can call
+// read_file on it right away, rather than the user needing a separate
+// follow-up message. An uncaptioned upload just gets a confirmation.
 func (h *chatHandler) handleAttachment(ctx context.Context, b *bot.Bot, update *models.Update) {
 	doc := update.Message.Document
 	userID := update.Message.From.ID
@@ -538,8 +550,13 @@ func (h *chatHandler) handleAttachment(ctx context.Context, b *bot.Bot, update *
 		return
 	}
 
-	send(ctx, h.sender, update, fmt.Sprintf("Got it: %s (id %d, %d bytes). Ask me about it any time.",
-		attachment.FileName, attachment.ID, attachment.SizeBytes))
+	caption := strings.TrimSpace(update.Message.Caption)
+	if caption == "" {
+		send(ctx, h.sender, update, fmt.Sprintf("Got it: %s (id %d, %d bytes). Ask me about it any time.",
+			attachment.FileName, attachment.ID, attachment.SizeBytes))
+		return
+	}
+	h.chatTurn(ctx, update, caption)
 }
 
 // downloadToAttachmentsDir streams a Telegram file download straight to
